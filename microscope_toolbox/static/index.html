@@ -754,7 +754,7 @@
 
         function showImagingRunsWithoutAlignmentQc(imagingRunsWithoutAlignmentQc) {
             imagingRunsWithoutAlignmentQcPanel.classList.toggle("d-none", imagingRunsWithoutAlignmentQc.length === 0);
-            imagingRunsWithoutAlignmentQcTitle.textContent = `Imaging runs without alignment QC (${imagingRunsWithoutAlignmentQc.length})`;
+            imagingRunsWithoutAlignmentQcTitle.textContent = `Imaging runs still processing (${imagingRunsWithoutAlignmentQc.length})`;
             imagingRunsWithoutAlignmentQcHeader.replaceChildren(...IMAGING_RUN_WITHOUT_ALIGNMENT_QC_COLUMNS.map((column) => {
                 const headerCell = document.createElement("th");
                 headerCell.scope = "col";
@@ -1389,7 +1389,7 @@
                 showQueryAlert("warning", "No imaging runs match", imagingRunQueryDescription());
                 return;
             }
-            const withoutAlignmentQcText = imagingRunsWithoutAlignmentQc.length === 0 ? "" : `, and ${imagingRunsWithoutAlignmentQc.length} without alignment QC`;
+            const withoutAlignmentQcText = imagingRunsWithoutAlignmentQc.length === 0 ? "" : `, and ${imagingRunsWithoutAlignmentQc.length} waiting to be processed`;
             showQueryAlert("success", `${imagingRuns.length} imaging runs${withoutAlignmentQcText}`, "");
             showImagingRunsWithoutAlignmentQc(imagingRunsWithoutAlignmentQc);
             showImagingRuns(imagingRuns);
