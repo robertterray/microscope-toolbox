@@ -31,7 +31,9 @@ On top of that, this repo contains a small FastAPI web app:
   (about 15 s). The notebook steps through them in an interactive matplotlib viewer, which the
   exported HTML can't run.
 - **Web page**: a single static page with an imaging run query form. "Show Imaging Runs" shows the
-  runs table from `/imaging-runs`. Below it, the collapsible "Single chip analysis" section shows the
+  runs table from `/imaging-runs`. Above it, a collapsible section lists the matching runs whose
+  alignment QC hasn't been computed (yet), like the alignment_QC notebook, and is hidden when there
+  are none. Below it, the collapsible "Single chip analysis" section shows the
   selected run's metrics, its hybiscus plot, its alignment heatmaps (SVG, with a tooltip per FOV)
   and the "FOV inspector". The first selection after a page load opens all of these sections; after
   that, each keeps the open or collapsed state the user left it in, also across new queries. The
@@ -88,7 +90,7 @@ On top of that, this repo contains a small FastAPI web app:
 | GET | `/microscopes` | Microscopes an imaging run query can restrict to |
 | GET | `/exp-types` | Experiment types an imaging run query can restrict to |
 | POST | `/notebook-runs` | Run the automations QC notebook (blocks), with an optional imaging run query body; 201 even if a cell fails, 422 for an empty or unsafe query, 502 if the Jupyter server fails or the notebook has no `query_params` cell |
-| GET | `/imaging-runs` | Imaging runs matching an imaging run query (query parameters), with their alignment and QC scores (blocks); 422 for an empty or unsafe query, 502 if the Jupyter server or the query fails |
+| GET | `/imaging-runs` | Imaging runs matching an imaging run query (query parameters), with their alignment and QC scores, and separately the matching runs without alignment QC (blocks); 422 for an empty or unsafe query, 502 if the Jupyter server or the query fails |
 | GET | `/photometries/{phot_id}/hybiscus-plot` | The photometry's hybiscus plot and histograms as a PNG (blocks, about 20 s); 422 for an invalid `phot_id`, 502 if the Jupyter server or the plotting fails |
 | GET | `/alignments/{align_id}/pixel-errors` | The alignment's vertical and horizontal pixel error per channel and FOV, with each FOV's chip position (blocks); 422 for an invalid `align_id`, 502 if the Jupyter server or the query fails |
 | GET | `/alignments/pixel-errors` | Like the route above for several `align_ids` (up to 24), fetched in one kernel; 422 for missing or invalid ids |

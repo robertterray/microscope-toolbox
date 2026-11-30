@@ -256,17 +256,39 @@ IMAGING_RUN = {
     "percent_well_separated_cntr": 97.5,
     "fov_max_px_errors": [0.5, None, 4.0],
 }
+IMAGING_RUN_WITHOUT_ALIGNMENT_QC = {
+    "rawimg_id": 12,
+    "exp_lgid": 3035916,
+    "run_name": "SN8689-AA/Chip2",
+    "run_start": "2026-09-26T10:00:00.000",
+    "run_dur": None,
+    "exp_title": "Automation QC",
+    "exp_owner": "robert",
+    "microscope": "TigerD4",
+    "spotted": "False",
+    "exp_type": "automation-qc",
+}
 
 
 def test_list_imaging_runs(jupyter_server: MagicMock) -> None:
     kernel = remote_kernel(jupyter_server)
-    kernel.execute.return_value = json_cell_execution([IMAGING_RUN])
+    kernel.execute.return_value = json_cell_execution(
+        {
+            "imaging_runs": [IMAGING_RUN],
+            "imaging_runs_without_alignment_qc": [IMAGING_RUN_WITHOUT_ALIGNMENT_QC],
+        }
+    )
     response = client.get(
         "/imaging-runs",
         params={"microscope": "TigerD4", "exp_lgids": [3035916, 3037159]},
     )
     assert response.status_code == 200
-    assert response.json() == [{**IMAGING_RUN, "run_start": "2026-09-25T10:00:00"}]
+    assert response.json() == {
+        "imaging_runs": [{**IMAGING_RUN, "run_start": "2026-09-25T10:00:00"}],
+        "imaging_runs_without_alignment_qc": [
+            {**IMAGING_RUN_WITHOUT_ALIGNMENT_QC, "run_start": "2026-09-26T10:00:00"}
+        ],
+    }
     jupyter_server.running_kernel.assert_called_once_with(
         kernel_cwd="shared/notebooks", kernel_name="python3"
     )
@@ -276,10 +298,13 @@ def test_list_imaging_runs(jupyter_server: MagicMock) -> None:
 
 
 def test_list_imaging_runs_with_no_matches(jupyter_server: MagicMock) -> None:
-    remote_kernel(jupyter_server).execute.return_value = json_cell_execution([])
+    no_imaging_runs = {"imaging_runs": [], "imaging_runs_without_alignment_qc": []}
+    remote_kernel(jupyter_server).execute.return_value = json_cell_execution(
+        no_imaging_runs
+    )
     response = client.get("/imaging-runs", params={"microscope": "TigerD4"})
     assert response.status_code == 200
-    assert response.json() == []
+    assert response.json() == no_imaging_runs
 
 
 def test_list_imaging_runs_with_failing_query(jupyter_server: MagicMock) -> None:
@@ -302,7 +327,7 @@ def test_list_imaging_runs_without_json_output(jupyter_server: MagicMock) -> Non
 
 def test_list_imaging_runs_with_unexpected_columns(jupyter_server: MagicMock) -> None:
     remote_kernel(jupyter_server).execute.return_value = json_cell_execution(
-        [{"rawimg_id": 11}]
+        {"imaging_runs": [{"rawimg_id": 11}], "imaging_runs_without_alignment_qc": []}
     )
     response = client.get("/imaging-runs", params={"microscope": "TigerD4"})
     assert response.status_code == 502

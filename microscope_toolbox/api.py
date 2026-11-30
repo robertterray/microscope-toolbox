@@ -26,7 +26,7 @@ from microscope_toolbox.imaging_run_query import (
     QueryParamsCellNotFoundError,
     is_no_matching_imaging_runs_error,
 )
-from microscope_toolbox.imaging_runs import ImagingRun
+from microscope_toolbox.imaging_runs import ImagingRunsMatchingQuery
 from microscope_toolbox.notebook_runs import JupyterServerSettings, KernelCodeError
 from microscope_toolbox.remote_jupyter import JupyterServerError
 
@@ -113,17 +113,18 @@ def create_notebook_run(
     )
 
 
-@app.get("/imaging-runs", response_model=List[ImagingRun])
+@app.get("/imaging-runs", response_model=ImagingRunsMatchingQuery)
 def list_imaging_runs(
     jupyter_server_settings: ConfiguredJupyterServerSettings,
     imaging_run_query: Annotated[ImagingRunQuery, Query()],
-) -> List[ImagingRun]:
+) -> ImagingRunsMatchingQuery:
     """Imaging runs matching the query, with their alignment and QC scores.
 
     The rows of the notebook's runs table. Instead of its misaligned FOV count,
     each run has its largest alignment error per FOV, so any threshold can be
-    applied. Runs the query in a kernel on the Jupyter server and blocks until it
-    finishes, which takes about half a second per run.
+    applied. Matching runs whose alignment QC hasn't been computed are listed
+    separately, without scores. Runs the query in a kernel on the Jupyter server
+    and blocks until it finishes, which takes about half a second per run.
     """
     try:
         return imaging_runs.query_imaging_runs(

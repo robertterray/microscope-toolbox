@@ -4,7 +4,7 @@ import inspect
 from datetime import datetime
 from typing import Dict, List, Optional
 
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, Field
 
 from microscope_toolbox import imaging_runs_in_kernel, notebook_runs
 from microscope_toolbox.imaging_run_query import ImagingRunQuery
@@ -13,7 +13,7 @@ from microscope_toolbox.notebook_runs import JupyterServerSettings
 JSON_MIME_TYPE = "application/json"
 
 
-class ImagingRun(BaseModel):
+class ImagingRunDetails(BaseModel):
     rawimg_id: int
     exp_lgid: Optional[int]
     run_name: str
@@ -24,6 +24,9 @@ class ImagingRun(BaseModel):
     microscope: str
     exp_type: str
     spotted: str
+
+
+class ImagingRun(ImagingRunDetails):
     align_id: int
     phot_id: int
     median_focus_score_405: Optional[float]
@@ -46,7 +49,14 @@ class ImagingRun(BaseModel):
     )
 
 
-IMAGING_RUNS_ADAPTER = TypeAdapter(List[ImagingRun])
+class ImagingRunsMatchingQuery(BaseModel):
+    imaging_runs: List[ImagingRun]
+    imaging_runs_without_alignment_qc: List[ImagingRunDetails] = Field(
+        description=(
+            "Runs matching the query that can't be plotted because their alignment"
+            " QC hasn't been computed (yet)"
+        )
+    )
 
 
 def kernel_code(imaging_run_query: ImagingRunQuery) -> str:
@@ -64,8 +74,8 @@ def kernel_code(imaging_run_query: ImagingRunQuery) -> str:
 
 def query_imaging_runs(
     jupyter_server_settings: JupyterServerSettings, imaging_run_query: ImagingRunQuery
-) -> List[ImagingRun]:
-    imaging_run_rows = notebook_runs.run_in_kernel(
+) -> ImagingRunsMatchingQuery:
+    imaging_runs_matching_query = notebook_runs.run_in_kernel(
         jupyter_server_settings, kernel_code(imaging_run_query), JSON_MIME_TYPE
     )
-    return IMAGING_RUNS_ADAPTER.validate_python(imaging_run_rows)
+    return ImagingRunsMatchingQuery.model_validate(imaging_runs_matching_query)

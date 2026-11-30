@@ -255,7 +255,9 @@ def automation_qc_query(**restrictions: Any) -> Dict[str, Any]:
 def test_imaging_run_with_its_qc_scores(database: FakeDatabase) -> None:
     database.add(imaging_run_rows(11, "SN8689-AA/Chip1", datetime(2026, 9, 25, 10)))
     database.add(alignment_rows(rawimg_id=11, align_id=21, phot_id=31))
-    imaging_runs = fetch_imaging_runs(automation_qc_query(microscope="TigerD4"))
+    imaging_runs = fetch_imaging_runs(automation_qc_query(microscope="TigerD4"))[
+        "imaging_runs"
+    ]
     assert imaging_runs == [
         {
             "rawimg_id": 11,
@@ -306,7 +308,7 @@ def test_imaging_runs_restricted_by_query(database: FakeDatabase) -> None:
             run_name_contains="sn8689",
             exp_type="automation-qc",
         )
-    )
+    )["imaging_runs"]
     assert [imaging_run["rawimg_id"] for imaging_run in imaging_runs] == [11]
 
 
@@ -322,7 +324,9 @@ def test_imaging_runs_matching_any_exp_lgid(database: FakeDatabase) -> None:
         database.add(
             alignment_rows(rawimg_id, align_id=rawimg_id + 10, phot_id=rawimg_id + 20)
         )
-    imaging_runs = fetch_imaging_runs(automation_qc_query(exp_lgids=[3035916, 3037159]))
+    imaging_runs = fetch_imaging_runs(
+        automation_qc_query(exp_lgids=[3035916, 3037159])
+    )["imaging_runs"]
     assert sorted(imaging_run["rawimg_id"] for imaging_run in imaging_runs) == [11, 12]
 
 
@@ -379,7 +383,10 @@ def test_imaging_runs_need_every_run_property(database: FakeDatabase) -> None:
     ]
     database.add(rows)
     database.add(alignment_rows(rawimg_id=11, align_id=21, phot_id=31))
-    assert fetch_imaging_runs(automation_qc_query(microscope="TigerD4")) == []
+    assert (
+        fetch_imaging_runs(automation_qc_query(microscope="TigerD4"))["imaging_runs"]
+        == []
+    )
 
 
 def test_imaging_runs_need_alignment_qc(database: FakeDatabase) -> None:
@@ -387,7 +394,42 @@ def test_imaging_runs_need_alignment_qc(database: FakeDatabase) -> None:
     rows = alignment_rows(rawimg_id=11, align_id=21, phot_id=31)
     rows["AlignmentAttachments"][0]["attach_name"] = "align_params"
     database.add(rows)
-    assert fetch_imaging_runs(automation_qc_query(microscope="TigerD4")) == []
+    database.add(imaging_run_rows(12, "SN8689-AA/Chip2", datetime(2026, 9, 26)))
+    database.add(alignment_rows(rawimg_id=12, align_id=22, phot_id=32))
+    database.add(imaging_run_rows(13, "SN8689-AA/Chip3", datetime(2026, 9, 24)))
+    imaging_runs_matching_query = fetch_imaging_runs(
+        automation_qc_query(microscope="TigerD4")
+    )
+    assert [
+        imaging_run["rawimg_id"]
+        for imaging_run in imaging_runs_matching_query["imaging_runs"]
+    ] == [12]
+    assert imaging_runs_matching_query["imaging_runs_without_alignment_qc"] == [
+        {
+            "rawimg_id": 13,
+            "exp_lgid": 3035916,
+            "run_name": "SN8689-AA/Chip3",
+            "run_start": "2026-09-24T00:00:00.000",
+            "run_dur": 3600.0,
+            "exp_title": "Automation QC",
+            "exp_owner": "robert",
+            "microscope": "TigerD4",
+            "spotted": "False",
+            "exp_type": "automation-qc",
+        },
+        {
+            "rawimg_id": 11,
+            "exp_lgid": 3035916,
+            "run_name": "SN8689-AA/Chip1",
+            "run_start": "2026-09-25T00:00:00.000",
+            "run_dur": 3600.0,
+            "exp_title": "Automation QC",
+            "exp_owner": "robert",
+            "microscope": "TigerD4",
+            "spotted": "False",
+            "exp_type": "automation-qc",
+        },
+    ]
 
 
 def test_imaging_run_with_latest_and_test_tags(database: FakeDatabase) -> None:
@@ -398,7 +440,9 @@ def test_imaging_run_with_latest_and_test_tags(database: FakeDatabase) -> None:
     )
     test_alignment["PhotChannelStats"][0]["filled_p875"] = 1500.0
     database.add(test_alignment)
-    imaging_runs = fetch_imaging_runs(automation_qc_query(microscope="TigerD4"))
+    imaging_runs = fetch_imaging_runs(automation_qc_query(microscope="TigerD4"))[
+        "imaging_runs"
+    ]
     assert [
         (
             imaging_run["align_id"],
@@ -420,7 +464,9 @@ def test_hyb_qc_stat_missing_or_ambiguous(database: FakeDatabase) -> None:
     )
     database.add(without_hyb_qc)
     database.add(with_two_hyb_qc_values)
-    imaging_runs = fetch_imaging_runs(automation_qc_query(microscope="TigerD4"))
+    imaging_runs = fetch_imaging_runs(automation_qc_query(microscope="TigerD4"))[
+        "imaging_runs"
+    ]
     assert [
         imaging_run["percent_well_separated_cntr"] for imaging_run in imaging_runs
     ] == [
@@ -431,8 +477,10 @@ def test_hyb_qc_stat_missing_or_ambiguous(database: FakeDatabase) -> None:
 
 def test_no_matching_imaging_runs(database: FakeDatabase) -> None:
     database.add(imaging_run_rows(11, "SN8689-AA/Chip1", datetime(2026, 9, 25)))
-    assert fetch_imaging_runs(automation_qc_query(run_name_contains="SN7708")) == []
-    assert fetch_imaging_runs(automation_qc_query(microscope="TigerD4")) == []
+    assert fetch_imaging_runs(automation_qc_query(run_name_contains="SN7708")) == {
+        "imaging_runs": [],
+        "imaging_runs_without_alignment_qc": [],
+    }
 
 
 def test_kernel_code_runs_the_query(
@@ -443,5 +491,8 @@ def test_kernel_code_runs_the_query(
     json_display = MagicMock()
     monkeypatch.setattr("IPython.display.JSON", json_display)
     exec(kernel_code(ImagingRunQuery(run_name_contains="SN8689-AA/")), {})
-    (imaging_runs,) = json_display.call_args.args
-    assert [imaging_run["rawimg_id"] for imaging_run in imaging_runs] == [11]
+    (imaging_runs_matching_query,) = json_display.call_args.args
+    assert [
+        imaging_run["rawimg_id"]
+        for imaging_run in imaging_runs_matching_query["imaging_runs"]
+    ] == [11]

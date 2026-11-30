@@ -30,6 +30,7 @@ ALIGNMENT_COLUMNS = [
     "median_focus_score_458",
 ]
 WELL_SEPARATED_CNTR_STAT = "%_well_separated_cntr"
+LATEST = {"vtag_name": "latest"}
 
 
 def values_by_phot_id(
@@ -64,11 +65,21 @@ def fov_max_px_errors(
     ]
 
 
-def fetch_imaging_runs(imaging_run_query: Dict[str, Any]) -> List[Dict[str, Any]]:
+def json_records(runs: "pd.DataFrame") -> List[Dict[str, Any]]:
+    # to_json turns NaN, numpy scalars and timestamps into plain JSON values.
+    records: List[Dict[str, Any]] = json.loads(
+        runs.to_json(orient="records", date_format="iso")
+    )
+    return records
+
+
+def fetch_imaging_runs(
+    imaging_run_query: Dict[str, Any]
+) -> Dict[str, List[Dict[str, Any]]]:
     import numpy as np
     import pandas as pd
     from terray_core.utils.database import isin
-    from terray_datajoint.db import align, decd, exp, extr, imaging
+    from terray_datajoint.db import align, exp
 
     # datajoint 0.13 renders restriction values into SQL with repr(), which under
     # numpy 2 gives `np.int64(5)` instead of `5`, and ids fetched here go back
@@ -85,9 +96,13 @@ def fetch_imaging_runs(imaging_run_query: Dict[str, Any]) -> List[Dict[str, Any]
     if imaging_run_query["run_name_contains"] is not None:
         imaging_runs &= f'run_name LIKE "%{imaging_run_query["run_name_contains"]}%"'
 
+    no_imaging_runs: Dict[str, List[Dict[str, Any]]] = {
+        "imaging_runs": [],
+        "imaging_runs_without_alignment_qc": [],
+    }
     runs = pd.DataFrame(imaging_runs.fetch(*RUN_COLUMNS, as_dict=True))
     if runs.empty:
-        return []
+        return no_imaging_runs
 
     # As in the notebook, every run must have each property, even the ones the
     # query doesn't restrict.
@@ -104,24 +119,43 @@ def fetch_imaging_runs(imaging_run_query: Dict[str, Any]) -> List[Dict[str, Any]
             run_props.fetch("rawimg_id", "prop_value", as_dict=True)
         )
         if prop_values.empty:
-            return []
+            return no_imaging_runs
         runs = runs.merge(
             prop_values.rename(columns={"prop_value": prop_name}),
             on="rawimg_id",
             how="inner",
         )
 
+    # Both tag tables have a date_tagged, which DataJoint won't join on.
+    latest_alignments = (align.TaggedAlignments & LATEST).proj("align_id")
+    alignments = align.Alignments * latest_alignments & imaging_runs
+    alignments &= align.AlignmentAttachments & {"attach_name": "align_qc"}
+    alignments &= isin("rawimg_id", runs["rawimg_id"].tolist())
+    aligned_rawimg_ids = [
+        alignment["rawimg_id"]
+        for alignment in alignments.fetch("rawimg_id", as_dict=True)
+    ]
+    runs_without_alignment_qc = runs[~runs["rawimg_id"].isin(aligned_rawimg_ids)]
+    return {
+        "imaging_runs": imaging_runs_with_qc_scores(runs, alignments),
+        "imaging_runs_without_alignment_qc": json_records(
+            runs_without_alignment_qc.sort_values("run_start")
+        ),
+    }
+
+
+def imaging_runs_with_qc_scores(
+    runs: "pd.DataFrame", alignments: Any
+) -> List[Dict[str, Any]]:
+    import pandas as pd
+    from terray_core.utils.database import isin
+    from terray_datajoint.db import align, decd, extr, imaging
+
     # Photometries are tagged per run, not per alignment, so the notebook paired
     # every alignment of a run with every tagged photometry of it (and then failed
     # to pivot the duplicate channel stats). The latest of each pairs them up.
-    # Both tag tables have a date_tagged, which DataJoint won't join on.
-    latest = {"vtag_name": "latest"}
-    latest_alignments = (align.TaggedAlignments & latest).proj("align_id")
-    latest_photometries = (extr.TaggedPhotometries & latest).proj("phot_id")
-    alignments = align.Alignments * latest_alignments & imaging_runs
-    alignments &= align.AlignmentAttachments & {"attach_name": "align_qc"}
-    alignments *= latest_photometries * imaging.QcFocus
-    alignments &= isin("rawimg_id", runs["rawimg_id"].tolist())
+    latest_photometries = (extr.TaggedPhotometries & LATEST).proj("phot_id")
+    alignments = alignments * latest_photometries * imaging.QcFocus
     alignment_rows = pd.DataFrame(alignments.fetch(*ALIGNMENT_COLUMNS, as_dict=True))
     if alignment_rows.empty:
         return []
@@ -166,12 +200,7 @@ def fetch_imaging_runs(imaging_run_query: Dict[str, Any]) -> List[Dict[str, Any]
         zip(hyb_qc_stats["phot_id"].astype(int), hyb_qc_stats["qc_stat_value"])
     )
 
-    # to_json turns NaN, numpy scalars and timestamps into plain JSON values.
-    imaging_run_rows: List[Dict[str, Any]] = json.loads(
-        runs.sort_values(["run_start", "align_id"]).to_json(
-            orient="records", date_format="iso"
-        )
-    )
+    imaging_run_rows = json_records(runs.sort_values(["run_start", "align_id"]))
     for imaging_run_row in imaging_run_rows:
         phot_id = imaging_run_row["phot_id"]
         imaging_run_row["filled_p875_intensities"] = filled_p875_intensities[phot_id]

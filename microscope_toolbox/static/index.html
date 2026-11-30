@@ -57,7 +57,7 @@
                         <div class="col-12 col-sm-6 col-lg">
                             <label for="run-name-contains" class="form-label">Run name contains</label>
                             <input id="run-name-contains" name="run_name_contains" class="form-control">
-                            <div class="form-text">When using the stage testing script, use the <code>SNXXXX</code> prefix. <code>%</code> matches any sequence of characters.</div>
+                            <div class="form-text">When using the stage testing script, use can use the <code>SNXXXX</code> prefix where <code>XXXX</code> is the stage serial number. A <code>%</code> prefix matches any sequence of characters.</div>
                         </div>
                         <div class="col-12 col-sm-6 col-lg">
                             <label for="exp-type" class="form-label">Experiment type</label>
@@ -80,6 +80,23 @@
     </div>
 
     <div class="container-fluid pb-5 d-none" id="imaging-runs-panel">
+        <div class="card shadow-sm mb-3 d-none" id="imaging-runs-without-alignment-qc-panel">
+            <details class="card-body" open>
+                <summary>
+                    <h2 class="h5 card-title d-inline" id="imaging-runs-without-alignment-qc-title"></h2>
+                    <p class="text-body-secondary small mt-2 mb-0">Runs you selected but can't be plotted because their alignment QC hasn't been computed (yet).</p>
+                </summary>
+                <div class="table-responsive mt-3" style="max-height: 30vh;">
+                    <table class="table table-sm align-middle small mb-0">
+                        <thead class="table-light sticky-top">
+                            <tr id="imaging-runs-without-alignment-qc-header"></tr>
+                        </thead>
+                        <tbody id="imaging-runs-without-alignment-qc-body"></tbody>
+                    </table>
+                </div>
+            </details>
+        </div>
+
         <div class="card shadow-sm">
             <div class="card-body">
                 <h2 class="h5 card-title">Imaging runs</h2>
@@ -311,6 +328,11 @@
             },
         ];
         const IMAGING_RUN_COLUMNS = IMAGING_RUN_COLUMN_GROUPS.flatMap((columnGroup) => columnGroup.columns);
+        // Runs without alignment QC have no alignment, photometry or scores, only their run details.
+        const IMAGING_RUN_WITHOUT_ALIGNMENT_QC_COLUMNS = [
+            ...IMAGING_RUN_COLUMN_GROUPS.find((columnGroup) => columnGroup.label === "Run Details").columns,
+            IMAGING_RUN_COLUMNS.find((column) => column.key === "Raw image ID"),
+        ];
         const FROZEN_IMAGING_RUN_COLUMNS_STORAGE_KEY = "frozenImagingRunColumns";
         // Run names end in "Chip<number>", usually after a slash, as in "SN8689-AA/Chip1".
         const RUN_NAME_WITH_CHIP = /^(.*?)[\s\/_-]*chip\s*(\d+)$/i;
@@ -329,6 +351,10 @@
         const queryAlertTitle = document.getElementById("query-alert-title");
         const queryAlertBody = document.getElementById("query-alert-body");
         const imagingRunsPanel = document.getElementById("imaging-runs-panel");
+        const imagingRunsWithoutAlignmentQcPanel = document.getElementById("imaging-runs-without-alignment-qc-panel");
+        const imagingRunsWithoutAlignmentQcTitle = document.getElementById("imaging-runs-without-alignment-qc-title");
+        const imagingRunsWithoutAlignmentQcHeader = document.getElementById("imaging-runs-without-alignment-qc-header");
+        const imagingRunsWithoutAlignmentQcBody = document.getElementById("imaging-runs-without-alignment-qc-body");
         const imagingRunsHeader = document.getElementById("imaging-runs-header");
         const imagingRunsBody = document.getElementById("imaging-runs-body");
         const imagingRunColumnCheckboxes = document.getElementById("imaging-run-column-checkboxes");
@@ -724,6 +750,26 @@
             showFlowCells(findFlowCells(imagingRuns));
             showNoSelectedImagingRun();
             imagingRunsPanel.classList.remove("d-none");
+        }
+
+        function showImagingRunsWithoutAlignmentQc(imagingRunsWithoutAlignmentQc) {
+            imagingRunsWithoutAlignmentQcPanel.classList.toggle("d-none", imagingRunsWithoutAlignmentQc.length === 0);
+            imagingRunsWithoutAlignmentQcTitle.textContent = `Imaging runs without alignment QC (${imagingRunsWithoutAlignmentQc.length})`;
+            imagingRunsWithoutAlignmentQcHeader.replaceChildren(...IMAGING_RUN_WITHOUT_ALIGNMENT_QC_COLUMNS.map((column) => {
+                const headerCell = document.createElement("th");
+                headerCell.scope = "col";
+                headerCell.textContent = column.label;
+                return headerCell;
+            }));
+            imagingRunsWithoutAlignmentQcBody.replaceChildren(...imagingRunsWithoutAlignmentQc.map((imagingRun) => {
+                const row = document.createElement("tr");
+                for (const column of IMAGING_RUN_WITHOUT_ALIGNMENT_QC_COLUMNS) {
+                    const cell = document.createElement("td");
+                    cell.append(imagingRunCellContent(column, imagingRun));
+                    row.append(cell);
+                }
+                return row;
+            }));
         }
 
         function selectedImagingRunMetricEntries(imagingRun) {
@@ -1336,12 +1382,16 @@
                 showQueryAlert("danger", "Error " + response.status, await responseErrorText(response));
                 return;
             }
-            const imagingRuns = await response.json();
-            if (imagingRuns.length === 0) {
+            const imagingRunsMatchingQuery = await response.json();
+            const imagingRuns = imagingRunsMatchingQuery.imaging_runs;
+            const imagingRunsWithoutAlignmentQc = imagingRunsMatchingQuery.imaging_runs_without_alignment_qc;
+            if (imagingRuns.length === 0 && imagingRunsWithoutAlignmentQc.length === 0) {
                 showQueryAlert("warning", "No imaging runs match", imagingRunQueryDescription());
                 return;
             }
-            showQueryAlert("success", `${imagingRuns.length} imaging runs`, "");
+            const withoutAlignmentQcText = imagingRunsWithoutAlignmentQc.length === 0 ? "" : `, and ${imagingRunsWithoutAlignmentQc.length} without alignment QC`;
+            showQueryAlert("success", `${imagingRuns.length} imaging runs${withoutAlignmentQcText}`, "");
+            showImagingRunsWithoutAlignmentQc(imagingRunsWithoutAlignmentQc);
             showImagingRuns(imagingRuns);
         }
 
