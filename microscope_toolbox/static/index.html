@@ -9,6 +9,8 @@
         #imaging-runs-table th { font-size: var(--imaging-runs-header-font-size, 14px); }
         #imaging-runs-table td { font-size: var(--imaging-runs-cell-font-size, 16px); }
         #imaging-runs-table .frozen-column { position: sticky; z-index: 1; }
+        /* Shows every run unless the user drags the bottom-right corner to shrink it; new queries keep that height. */
+        #imaging-runs-table-container { resize: vertical; overflow: auto; min-height: 6rem; }
         #alignment-heatmaps rect { cursor: pointer; }
         #fov-corner-image svg { width: var(--fov-corner-image-width); max-width: 100%; height: auto; display: block; }
         /* Keeps a box's outline the same width at any image size. */
@@ -57,7 +59,7 @@
                         <div class="col-12 col-sm-6 col-lg">
                             <label for="run-name-contains" class="form-label">Run name contains</label>
                             <input id="run-name-contains" name="run_name_contains" class="form-control">
-                            <div class="form-text">When using the stage testing script, use can use the <code>SNXXXX</code> prefix where <code>XXXX</code> is the stage serial number. A <code>%</code> prefix matches any sequence of characters.</div>
+                            <div class="form-text">When using the stage testing script, you can use the <code>SNXXXX</code> prefix where <code>XXXX</code> is the stage serial number. A <code>%</code> prefix matches any sequence of characters.</div>
                         </div>
                         <div class="col-12 col-sm-6 col-lg">
                             <label for="exp-type" class="form-label">Experiment type</label>
@@ -124,7 +126,7 @@
                         <button id="cell-font-size-increase" type="button" class="btn btn-outline-secondary" aria-label="Larger data">+</button>
                     </div>
                 </div>
-                <div class="table-responsive" style="max-height: 50vh;">
+                <div id="imaging-runs-table-container" class="table-responsive">
                     <table id="imaging-runs-table" class="table table-sm table-hover align-middle mb-0">
                         <thead class="table-light sticky-top">
                             <tr id="imaging-runs-header"></tr>
