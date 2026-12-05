@@ -49,12 +49,21 @@ class ImagingRun(ImagingRunDetails):
     )
 
 
+class ImagingRunStillProcessing(ImagingRunDetails):
+    waiting_for: str = Field(
+        description=(
+            "The first processing result the run lacks: alignment QC, photometry,"
+            " focus QC or photometry channel stats"
+        )
+    )
+
+
 class ImagingRunsMatchingQuery(BaseModel):
     imaging_runs: List[ImagingRun]
-    imaging_runs_without_alignment_qc: List[ImagingRunDetails] = Field(
+    imaging_runs_still_processing: List[ImagingRunStillProcessing] = Field(
         description=(
-            "Runs matching the query that can't be plotted because their alignment"
-            " QC hasn't been computed (yet)"
+            "Runs matching the query that can't be scored or plotted yet because"
+            " their processing hasn't finished"
         )
     )
 

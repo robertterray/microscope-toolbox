@@ -98,7 +98,7 @@ def fetch_imaging_runs(
 
     no_imaging_runs: Dict[str, List[Dict[str, Any]]] = {
         "imaging_runs": [],
-        "imaging_runs_without_alignment_qc": [],
+        "imaging_runs_still_processing": [],
     }
     runs = pd.DataFrame(imaging_runs.fetch(*RUN_COLUMNS, as_dict=True))
     if runs.empty:
@@ -131,17 +131,52 @@ def fetch_imaging_runs(
     alignments = align.Alignments * latest_alignments & imaging_runs
     alignments &= align.AlignmentAttachments & {"attach_name": "align_qc"}
     alignments &= isin("rawimg_id", runs["rawimg_id"].tolist())
-    aligned_rawimg_ids = [
-        alignment["rawimg_id"]
-        for alignment in alignments.fetch("rawimg_id", as_dict=True)
-    ]
-    runs_without_alignment_qc = runs[~runs["rawimg_id"].isin(aligned_rawimg_ids)]
+    imaging_run_rows = imaging_runs_with_qc_scores(runs, alignments)
+    scored_rawimg_ids = [imaging_run["rawimg_id"] for imaging_run in imaging_run_rows]
     return {
-        "imaging_runs": imaging_runs_with_qc_scores(runs, alignments),
-        "imaging_runs_without_alignment_qc": json_records(
-            runs_without_alignment_qc.sort_values("run_start")
+        "imaging_runs": imaging_run_rows,
+        "imaging_runs_still_processing": imaging_runs_still_processing(
+            runs[~runs["rawimg_id"].isin(scored_rawimg_ids)], alignments
         ),
     }
+
+
+def imaging_runs_still_processing(
+    unscored_runs: "pd.DataFrame", alignments: Any
+) -> List[Dict[str, Any]]:
+    from terray_core.utils.database import isin
+    from terray_datajoint.db import extr, imaging
+
+    if unscored_runs.empty:
+        return []
+    unscored_rawimg_ids = unscored_runs["rawimg_id"].tolist()
+
+    def rawimg_ids_done(processing_results: Any) -> List[int]:
+        processing_results &= isin("rawimg_id", unscored_rawimg_ids)
+        return [
+            processing_result["rawimg_id"]
+            for processing_result in processing_results.fetch("rawimg_id", as_dict=True)
+        ]
+
+    # In the order imaging_runs_with_qc_scores requires them. A run that has all
+    # of these but wasn't scored lacks its photometry's channel stats, the last
+    # requirement there.
+    processing_steps = [
+        ("alignment QC", rawimg_ids_done(alignments)),
+        ("photometry", rawimg_ids_done(extr.TaggedPhotometries & LATEST)),
+        ("focus QC", rawimg_ids_done(imaging.QcFocus)),
+    ]
+    imaging_run_rows = json_records(unscored_runs.sort_values("run_start"))
+    for imaging_run_row in imaging_run_rows:
+        imaging_run_row["waiting_for"] = next(
+            (
+                step_name
+                for step_name, rawimg_ids in processing_steps
+                if imaging_run_row["rawimg_id"] not in rawimg_ids
+            ),
+            "photometry channel stats",
+        )
+    return imaging_run_rows
 
 
 def imaging_runs_with_qc_scores(

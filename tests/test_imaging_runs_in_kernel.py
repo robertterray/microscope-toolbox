@@ -404,7 +404,7 @@ def test_imaging_runs_need_alignment_qc(database: FakeDatabase) -> None:
         imaging_run["rawimg_id"]
         for imaging_run in imaging_runs_matching_query["imaging_runs"]
     ] == [12]
-    assert imaging_runs_matching_query["imaging_runs_without_alignment_qc"] == [
+    assert imaging_runs_matching_query["imaging_runs_still_processing"] == [
         {
             "rawimg_id": 13,
             "exp_lgid": 3035916,
@@ -416,6 +416,7 @@ def test_imaging_runs_need_alignment_qc(database: FakeDatabase) -> None:
             "microscope": "TigerD4",
             "spotted": "False",
             "exp_type": "automation-qc",
+            "waiting_for": "alignment QC",
         },
         {
             "rawimg_id": 11,
@@ -428,8 +429,36 @@ def test_imaging_runs_need_alignment_qc(database: FakeDatabase) -> None:
             "microscope": "TigerD4",
             "spotted": "False",
             "exp_type": "automation-qc",
+            "waiting_for": "alignment QC",
         },
     ]
+
+
+@pytest.mark.parametrize(
+    "missing_table, waiting_for",
+    [
+        ("TaggedPhotometries", "photometry"),
+        ("QcFocus", "focus QC"),
+        ("PhotChannelStats", "photometry channel stats"),
+    ],
+)
+def test_imaging_run_with_alignment_qc_still_processing(
+    database: FakeDatabase, missing_table: str, waiting_for: str
+) -> None:
+    run_rows = imaging_run_rows(11, "SN8689-AA/Chip1", datetime(2026, 9, 25))
+    processing_rows = alignment_rows(rawimg_id=11, align_id=21, phot_id=31)
+    for rows in [run_rows, processing_rows]:
+        rows.pop(missing_table, None)
+    database.add(run_rows)
+    database.add(processing_rows)
+    imaging_runs_matching_query = fetch_imaging_runs(
+        automation_qc_query(microscope="TigerD4")
+    )
+    assert imaging_runs_matching_query["imaging_runs"] == []
+    assert [
+        (imaging_run["rawimg_id"], imaging_run["waiting_for"])
+        for imaging_run in imaging_runs_matching_query["imaging_runs_still_processing"]
+    ] == [(11, waiting_for)]
 
 
 def test_imaging_run_with_latest_and_test_tags(database: FakeDatabase) -> None:
@@ -479,7 +508,7 @@ def test_no_matching_imaging_runs(database: FakeDatabase) -> None:
     database.add(imaging_run_rows(11, "SN8689-AA/Chip1", datetime(2026, 9, 25)))
     assert fetch_imaging_runs(automation_qc_query(run_name_contains="SN7708")) == {
         "imaging_runs": [],
-        "imaging_runs_without_alignment_qc": [],
+        "imaging_runs_still_processing": [],
     }
 
 
